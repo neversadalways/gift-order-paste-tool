@@ -1,4 +1,4 @@
-# Gift Order Paste Tool (pilot)
+# Gift Order Paste Tool
 
 Browser-only tool: paste the weekly gift-selections table from Excel → preview → **העתק** → paste into the SAP B1 sales-order lines (starting at the Item No. cell).
 
