@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-kYlJt8BfXn4eYlc6I79JPVnXJODtP5KyirSpvbpJd50=' 'sha256-wynA0jwJEaoqQmn2i9fFixUsGFytO+phZI0IODaK7+s='; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NrjQFrA6Httm0TEEfyF9nbN99Pzdcfq72v6jTQA1PjA=' 'sha256-zd9U73bZ6pqf0Vnb4awhHhC0IV4QwBmYuAoRq3L7nDM='; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>הזמנות מתנות ל-SAP</title>
@@ -187,7 +187,11 @@
   'use strict';
 
   const CONFIG = {
-    // OPEN-8: VAT rate. ex-VAT price = incl-VAT / (1 + vatRate), rounded to 2 decimals.
+    // Price on the header (0008227) line:
+    //   'gross' -> the unit price exactly as in the pasted table (ברוטו, incl. VAT), no calculation  [current]
+    //   'exVat' -> unit price / (1 + vatRate), rounded to 2 decimals (original spec)
+    headerPriceMode: 'gross',
+    // OPEN-8: VAT rate, used only when headerPriceMode is 'exVat'.
     vatRate: 0.18,
 
     // OPEN-9: header ("page") item and packaging item.
@@ -652,7 +656,9 @@
           code: cfg.headerItemCode,
           description: fillTemplate(cfg.headerDescriptionTemplate, { internal: item.internal, name: item.name }),
           qty: blockQty,
-          price: item.unitPrice == null ? null : toExVat(item.unitPrice, cfg.vatRate),
+          price: item.unitPrice == null ? null
+            : cfg.headerPriceMode === 'exVat' ? toExVat(item.unitPrice, cfg.vatRate)
+              : item.unitPrice,
           sourceRow: item.sourceRow,
           group: headersAtEnd ? 'headers' : group,
           flags: { description: !item.name || !item.internal, price: item.unitPrice == null },
@@ -797,7 +803,7 @@
     code: { label: 'קוד פריט' },
     description: { label: 'תיאור' },
     qty: { label: 'כמות', num: true },
-    price: { label: 'מחיר ליחידה (לפני מע"מ)', num: true },
+    price: { label: L.CONFIG.headerPriceMode === 'exVat' ? 'מחיר ליחידה (לפני מע"מ)' : 'מחיר ליחידה (ברוטו)', num: true },
     '': { label: '(עמודה ריקה)' },
   };
   const COLUMN_ORDER_KEY = 'giftOrderTool.columnOrder.v1';

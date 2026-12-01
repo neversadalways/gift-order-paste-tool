@@ -47,7 +47,8 @@ Every open issue (spec section 8) is one key in `CONFIG` at the top of `logic.js
 | OPEN-5 shipping tiers | `shippingTiers` |
 | OPEN-6 delivery types that ship | `shippingDeliveryValues` |
 | OPEN-7 copied columns | `copyColumns`, `trimTrailingEmptyCells` |
-| OPEN-8 VAT | `vatRate` |
+| Header line price: gross from the table (`'gross'`, current) or ex-VAT (`'exVat'`) | `headerPriceMode` |
+| OPEN-8 VAT (only used with `'exVat'`) | `vatRate` |
 | OPEN-9 header / packaging items | `headerItemCode`, `packagingItemCode` |
 
 After a change: update the golden test if the expected output changed, run `node --test`, then `node build.js`.

@@ -30,10 +30,10 @@ const GOLDEN_OUTPUT = [
   ['0023486', '', '1'],
   ['0001397', 'אריזה', '1'],
   ['0014956', 'הובלה עד הבית עד 200₪', '4'],
-  ['0008227', '**28**-תיק צידנית עם 3 מיכלי זכוכית ושולחן פיקניק מתקפל עם משחקים*', '1', '84.75'],
-  ['0008227', "**24**-שלישיית מגבות ידיים 'טוליפ'*", '1', '84.75'],
-  ['0008227', '**27**-סט סלסלת פיקניק מתקפלת ושמיכת פיקניק*', '1', '84.75'],
-  ['0008227', '**25**-סט 5 קופסאות אחסון*', '1', '84.75'],
+  ['0008227', '**28**-תיק צידנית עם 3 מיכלי זכוכית ושולחן פיקניק מתקפל עם משחקים*', '1', '100.00'],
+  ['0008227', "**24**-שלישיית מגבות ידיים 'טוליפ'*", '1', '100.00'],
+  ['0008227', '**27**-סט סלסלת פיקניק מתקפלת ושמיכת פיקניק*', '1', '100.00'],
+  ['0008227', '**25**-סט 5 קופסאות אחסון*', '1', '100.00'],
 ].map((cells) => cells.join(T)).join('\r\n');
 
 /** One item row with overrides. */
@@ -86,7 +86,7 @@ test('header columns are mapped by name, not position', () => {
   ].join('\n');
   const res = L.processInput(text);
   assert.deepEqual(res.warnings, []);
-  assert.equal(L.formatTsv(res.lines).split('\r\n').at(-1), row('0008227', '**27**-סט*', '1', '84.75'));
+  assert.equal(L.formatTsv(res.lines).split('\r\n').at(-1), row('0008227', '**27**-סט*', '1', '100.00'));
 });
 
 test('SKU header variants and normalization (gershayim, geresh, NBSP, bidi marks)', () => {
@@ -182,7 +182,7 @@ test('quoted TSV cells (Excel clipboard): embedded quotes, tabs and newlines', (
   assert.deepEqual(res.warnings, []);
   assert.equal(res.lines.at(-1).description, '**1**-מארז "יוקרה"\nחדש*');
   // Tabs/newlines never leak into the clipboard TSV.
-  assert.equal(L.formatTsv(res.lines).split('\r\n').at(-1), row('0008227', '**1**-מארז "יוקרה" חדש*', '1', '84.75'));
+  assert.equal(L.formatTsv(res.lines).split('\r\n').at(-1), row('0008227', '**1**-מארז "יוקרה" חדש*', '1', '100.00'));
 });
 
 test('totals row is skipped; totals mismatch -> warning', () => {
@@ -236,7 +236,18 @@ test('line total mismatch -> warning', () => {
 
 // --- Prices & VAT -----------------------------------------------------------
 
-test('VAT rounding', () => {
+test('header price is the gross unit price from the table, unchanged (default)', () => {
+  const res = run([item({ price: '250' }), item({ price: '99.9' }), item({ price: '₪ 1,234.50', total: '' })]);
+  assert.deepEqual(res.lines.filter((l) => l.type === 'header').map((l) => L.formatPrice(l.price)), ['250.00', '99.90', '1234.50']);
+});
+
+test("headerPriceMode 'exVat': price / 1.18 (original spec)", () => {
+  const cfg = Object.assign({}, L.CONFIG, { headerPriceMode: 'exVat' });
+  const res = L.processInput(GOLDEN_INPUT, cfg);
+  assert.deepEqual(res.lines.filter((l) => l.type === 'header').map((l) => L.formatPrice(l.price)), ['84.75', '84.75', '84.75', '84.75']);
+});
+
+test('VAT rounding (exVat mode helper)', () => {
   assert.equal(L.toExVat(100, 0.18), 84.75);
   assert.equal(L.toExVat(250, 0.18), 211.86);
   assert.equal(L.formatPrice(L.toExVat(118, 0.18)), '100.00');
@@ -356,7 +367,7 @@ test('copyColumns is configurable', () => {
   const res = L.processInput(GOLDEN_INPUT);
   const cfg = Object.assign({}, L.CONFIG, { copyColumns: ['code', 'qty', '', 'price'], trimTrailingEmptyCells: false, lineSeparator: '\n' });
   const out = L.formatTsv(res.lines, cfg).split('\n');
-  assert.equal(out.at(-1), row('0008227', '1', '', '84.75'));
+  assert.equal(out.at(-1), row('0008227', '1', '', '100.00'));
   assert.equal(out[0], row('0028247', '1', '', ''));
 });
 

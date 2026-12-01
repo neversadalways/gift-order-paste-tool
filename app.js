@@ -24,7 +24,7 @@
     code: { label: 'קוד פריט' },
     description: { label: 'תיאור' },
     qty: { label: 'כמות', num: true },
-    price: { label: 'מחיר ליחידה (לפני מע"מ)', num: true },
+    price: { label: L.CONFIG.headerPriceMode === 'exVat' ? 'מחיר ליחידה (לפני מע"מ)' : 'מחיר ליחידה (ברוטו)', num: true },
     '': { label: '(עמודה ריקה)' },
   };
   const COLUMN_ORDER_KEY = 'giftOrderTool.columnOrder.v1';

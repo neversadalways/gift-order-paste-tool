@@ -11,7 +11,11 @@
   'use strict';
 
   const CONFIG = {
-    // OPEN-8: VAT rate. ex-VAT price = incl-VAT / (1 + vatRate), rounded to 2 decimals.
+    // Price on the header (0008227) line:
+    //   'gross' -> the unit price exactly as in the pasted table (ברוטו, incl. VAT), no calculation  [current]
+    //   'exVat' -> unit price / (1 + vatRate), rounded to 2 decimals (original spec)
+    headerPriceMode: 'gross',
+    // OPEN-8: VAT rate, used only when headerPriceMode is 'exVat'.
     vatRate: 0.18,
 
     // OPEN-9: header ("page") item and packaging item.
@@ -476,7 +480,9 @@
           code: cfg.headerItemCode,
           description: fillTemplate(cfg.headerDescriptionTemplate, { internal: item.internal, name: item.name }),
           qty: blockQty,
-          price: item.unitPrice == null ? null : toExVat(item.unitPrice, cfg.vatRate),
+          price: item.unitPrice == null ? null
+            : cfg.headerPriceMode === 'exVat' ? toExVat(item.unitPrice, cfg.vatRate)
+              : item.unitPrice,
           sourceRow: item.sourceRow,
           group: headersAtEnd ? 'headers' : group,
           flags: { description: !item.name || !item.internal, price: item.unitPrice == null },
