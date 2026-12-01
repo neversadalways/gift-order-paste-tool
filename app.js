@@ -17,7 +17,9 @@
   const resetColumnsBtn = $('resetColumnsBtn');
 
   // Column order: shared by both tables and by the copied TSV. Starts from CONFIG.copyColumns.
-  // Not persisted (spec: no storage) — resets on refresh; change CONFIG.copyColumns for a permanent default.
+  // The order (and ONLY the order — never any pasted data) is remembered in this browser's
+  // localStorage. Storage may be unavailable (private window, blocked site data): then it
+  // just resets on refresh.
   const COLUMN_DEFS = {
     code: { label: 'קוד פריט' },
     description: { label: 'תיאור' },
@@ -25,8 +27,28 @@
     price: { label: 'מחיר ליחידה (לפני מע"מ)', num: true },
     '': { label: '(עמודה ריקה)' },
   };
+  const COLUMN_ORDER_KEY = 'giftOrderTool.columnOrder.v1';
   const defaultColumns = L.CONFIG.copyColumns.slice();
-  let columns = defaultColumns.slice();
+  const sameColumns = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]);
+
+  function loadColumns() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COLUMN_ORDER_KEY));
+      // Accept only a reordering of the current default set (ignores stale/invalid values,
+      // e.g. after CONFIG.copyColumns changes).
+      if (Array.isArray(saved) && sameColumns(saved.slice().sort(), defaultColumns.slice().sort())) return saved;
+    } catch (e) { /* storage unavailable or bad value */ }
+    return defaultColumns.slice();
+  }
+
+  function saveColumns() {
+    try {
+      if (sameColumns(columns, defaultColumns)) localStorage.removeItem(COLUMN_ORDER_KEY);
+      else localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(columns));
+    } catch (e) { /* storage unavailable: order lasts until refresh */ }
+  }
+
+  let columns = loadColumns();
   let dragFrom = null;
   const copyConfig = () => Object.assign({}, L.CONFIG, { copyColumns: columns });
 
@@ -103,6 +125,7 @@
     if (from === to || from < 0 || to < 0 || from >= columns.length || to >= columns.length) return;
     const [col] = columns.splice(from, 1);
     columns.splice(to, 0, col);
+    saveColumns();
     render(current);
     if (focusOut) {
       const th = focusOut.headRow.children[to];
@@ -157,6 +180,7 @@
 
   resetColumnsBtn.addEventListener('click', () => {
     columns = defaultColumns.slice();
+    saveColumns();
     render(current);
   });
 

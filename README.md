@@ -3,7 +3,7 @@
 Browser-only tool: paste the weekly gift-selections table from Excel → preview → **העתק** → paste into the SAP B1 sales-order lines (starting at the Item No. cell).
 
 **Use it:** https://neversadalways.github.io/gift-order-paste-tool/ (or download `dist/index.html` and open it locally).
-The pasted data never leaves the browser — the page makes no network requests and stores nothing.
+The pasted data never leaves the browser — the page makes no network requests and never stores pasted data (only your column order is remembered).
 
 The full spec and the real sample files are kept outside this repo (they contain personal data).
 
@@ -56,7 +56,7 @@ After a change: update the golden test if the expected output changed, run `node
 
 - **Changed after pilot feedback:** no recipient (`נמען`, `9999999`) line is output and there is no names input. Item code `9999999` in the pasted table is ignored: it is dropped from the SKU cell, and a row with only `9999999` is skipped entirely (counted in the status line, still counted in the totals-row check).
 
-- Columns of the output tables can be reordered on the page: drag a column header, or focus it and press the left/right arrow. The order applies to both tables and to the copied text. It resets on refresh (nothing is stored). For a permanent default, set `copyColumns` in `CONFIG`.
+- Columns of the output tables can be reordered on the page: drag a column header, or focus it and press the left/right arrow. The order applies to both tables and to the copied text, and is remembered per browser in `localStorage` (key `giftOrderTool.columnOrder.v1`). This is the only thing the page stores; pasted data is never stored. The default order is `copyColumns` in `CONFIG`.
 - Warnings refer to row numbers in the pasted text (same as the row numbers of the copied Excel range). Click a warning to jump to its lines.
 - The totals row (`סך הכל בקטגוריה`) is checked: if its quantity doesn't match the sum of the parsed rows, you get a warning.
 - `מחיר*כמות` is checked against qty × unit price.
