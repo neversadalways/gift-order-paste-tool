@@ -1,0 +1,11 @@
+# Real customer data / personal data — never commit
+Example/
+gift-order-paste-tool-spec.md
+*.xlsx
+*.xls
+*.csv
+
+# Local tooling
+.vscode/
+.claude/
+node_modules/
