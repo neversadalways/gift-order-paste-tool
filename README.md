@@ -41,7 +41,9 @@ Every open issue (spec section 8) is one key in `CONFIG` at the top of `logic.js
 | Issue | CONFIG key |
 |---|---|
 | Item codes to ignore in the table (`9999999`, `999999`) | `ignoredItemCodes` |
-| Position of the `0008227` header lines (`'end'` = all last, `'block'` = first in each gift) | `headerLinePosition` |
+| Position of the `0008227` header lines (`'end'` = all last, `'block'` = first in each gift; `'block'` needs `mergeDuplicateCodes: false`) | `headerLinePosition` |
+| Merge lines with the same item code, quantities summed (`true`, current) | `mergeDuplicateCodes` |
+| Line added after every item code (`9999999`, `''` = off), its description/qty, and after which line types | `separatorItemCode`, `separatorDescription`, `separatorQty`, `separatorAfterTypes` |
 | OPEN-3 header description / asterisks | `headerDescriptionTemplate` |
 | OPEN-4 qty > 1 | `quantityMode` (`'repeat'` / `'single'`) |
 | OPEN-5 shipping tiers | `shippingTiers` |
@@ -57,6 +59,8 @@ After a change: update the golden test if the expected output changed, run `node
 
 - **Changed after pilot feedback:** no recipient (`נמען`, `9999999`) line is output and there is no names input. Item code `9999999` in the pasted table is ignored: it is dropped from the SKU cell, and a row with only `9999999` is skipped entirely (counted in the status line, still counted in the totals-row check).
 
+- Lines with the same item code are merged into one line with the summed quantity (כמות): items, packaging (`0001397`, qty = number of gifts) and shipping. Header lines (`0008227`) merge only when description and price are identical too. A line whose quantity couldn't be read is never merged. Order: items, packaging, shipping, then the header lines.
+- A `9999999` line (empty description, qty 1) follows every item code line. It is not added after packaging, shipping or header lines.
 - Columns of the output tables can be reordered on the page: drag a column header, or focus it and press the left/right arrow. The order applies to both tables and to the copied text, and is remembered per browser in `localStorage` (key `giftOrderTool.columnOrder.v1`). This is the only thing the page stores; pasted data is never stored. The default order is `copyColumns` in `CONFIG`.
 - Warnings refer to row numbers in the pasted text (same as the row numbers of the copied Excel range). Click a warning to jump to its lines.
 - The totals row (`סך הכל בקטגוריה`) is checked: if its quantity doesn't match the sum of the parsed rows, you get a warning.

@@ -25,8 +25,21 @@
 
     // Where the header (0008227) lines go:
     //   'end'   -> all header lines at the very end of the output, after shipping, in item order
-    //   'block' -> first line of each gift block (original spec)
+    //   'block' -> first line of each gift block (original spec; only when mergeDuplicateCodes is false)
     headerLinePosition: 'end',
+
+    // Merge lines with the same item code into one line, quantities summed (כמות).
+    // Output order: items (first appearance), packaging, shipping, header lines.
+    // Header lines merge only when description and price are also identical.
+    // A line whose quantity could not be read is never merged.
+    mergeDuplicateCodes: true,
+
+    // A line with this item code is added right after every line whose type is in
+    // separatorAfterTypes ('component' = the item codes from the SKU cell). '' = off.
+    separatorItemCode: '9999999',
+    separatorDescription: '',
+    separatorQty: 1,
+    separatorAfterTypes: ['component'],
 
     // OPEN-3: header description. Placeholders: {internal}, {name}.
     headerDescriptionTemplate: '**{internal}**-{name}*',
@@ -308,7 +321,7 @@
   /**
    * Turn pasted report text into SAP order lines.
    *
-   * Line: { type: 'header'|'component'|'packaging'|'shipping',
+   * Line: { type: 'header'|'component'|'separator'|'packaging'|'shipping',
    *         code, description, qty (number|null), price (number|null),
    *         sourceRow (1-based row in the pasted text, or null), sourceRows (shipping),
    *         flags: { code?, description?, qty?, price? } }
@@ -455,6 +468,8 @@
     }
 
     buildLines(result, cfg);
+    if (cfg.mergeDuplicateCodes) result.lines = mergeDuplicateLines(result.lines);
+    if (cfg.separatorItemCode) result.lines = addSeparatorLines(result.lines, cfg);
     result.stats.itemRows = result.items.length;
     result.stats.outputLines = result.lines.length;
     result.stats.warnings = warnings.length;
@@ -545,6 +560,66 @@
 
     // Header lines (0008227) at the very end, in item order.
     headerLines.forEach((h) => lines.push(h));
+  }
+
+  const MERGED_ORDER = ['component', 'packaging', 'shipping', 'header'];
+  const MERGED_GROUP = { component: 'items', packaging: 'packaging', shipping: 'shipping', header: 'headers' };
+
+  /**
+   * One line per item code with the quantities summed (header lines: per code + description + price).
+   * Merged lines carry all their source rows in `sourceRows`. Lines with an unreadable qty stay separate.
+   */
+  function mergeDuplicateLines(lines) {
+    const out = [];
+    const byKey = new Map();
+    lines.forEach((line) => {
+      const rows = line.sourceRows || (line.sourceRow == null ? [] : [line.sourceRow]);
+      const key = line.qty == null ? null
+        : [line.type, line.code, line.description, line.price == null ? '' : line.price].join('\u0001');
+      const prev = key === null ? null : byKey.get(key);
+      if (prev) {
+        prev.qty += line.qty;
+        rows.forEach((r) => { if (!prev.sourceRows.includes(r)) prev.sourceRows.push(r); });
+        Object.keys(line.flags || {}).forEach((f) => { if (line.flags[f]) prev.flags[f] = true; });
+        return;
+      }
+      const merged = Object.assign({}, line, {
+        sourceRows: rows.slice(),
+        flags: Object.assign({}, line.flags),
+        group: MERGED_GROUP[line.type] || line.type,
+      });
+      if (key !== null) byKey.set(key, merged);
+      out.push(merged);
+    });
+    const rank = (l) => {
+      const i = MERGED_ORDER.indexOf(l.type);
+      return i < 0 ? MERGED_ORDER.length : i;
+    };
+    return out
+      .map((line, i) => ({ line, i }))
+      .sort((a, b) => rank(a.line) - rank(b.line) || a.i - b.i)
+      .map((x) => x.line);
+  }
+
+  /** Insert a separator line (CONFIG.separatorItemCode, e.g. 9999999) after each line of the configured types. */
+  function addSeparatorLines(lines, cfg) {
+    const out = [];
+    lines.forEach((line) => {
+      out.push(line);
+      if (!cfg.separatorAfterTypes.includes(line.type)) return;
+      out.push({
+        type: 'separator',
+        code: cfg.separatorItemCode,
+        description: cfg.separatorDescription,
+        qty: cfg.separatorQty,
+        price: null,
+        sourceRow: line.sourceRow,
+        sourceRows: line.sourceRows,
+        group: line.group,
+        flags: {},
+      });
+    });
+    return out;
   }
 
   // ---------------------------------------------------------------------------

@@ -243,7 +243,8 @@
     lines.forEach((line, i) => {
       const tr = el('tr');
       if (i > 0 && lines[i - 1].group !== line.group) tr.classList.add('block-start');
-      if (line.sourceRow != null) tr.dataset.row = String(line.sourceRow);
+      const rows = line.sourceRows || (line.sourceRow == null ? [] : [line.sourceRow]);
+      if (rows.length) tr.dataset.rows = rows.join(' ');
       columns.forEach((col) => tr.appendChild(renderCell(line, col)));
       frag.appendChild(tr);
     });
@@ -322,7 +323,7 @@
   }
 
   function showRow(row) {
-    const rows = document.querySelectorAll(`.output tr[data-row="${row}"]`);
+    const rows = document.querySelectorAll(`.output tr[data-rows~="${row}"]`);
     if (!rows.length) return;
     rows[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
     rows.forEach((r) => {

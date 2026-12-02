@@ -18,17 +18,20 @@ const GOLDEN_INPUT = [
   row('סט 5 קופסאות אחסון', '25', '0023486', '1', '100', '100', '', 'חייב', 'פינוקי השקה'),
 ].join('\n');
 
-// Header lines (0008227) are always last (CONFIG.headerLinePosition = 'end').
+// Duplicate item codes are merged (qty summed), a 9999999 line follows every item code,
+// header lines (0008227) are always last.
 const GOLDEN_OUTPUT = [
   ['0028247', '', '1'],
+  ['9999999', '', '1'],
   ['0028505', '', '1'],
-  ['0001397', 'אריזה', '1'],
+  ['9999999', '', '1'],
   ['0022364', '', '3'],
-  ['0001397', 'אריזה', '1'],
+  ['9999999', '', '1'],
   ['0027506', '', '1'],
-  ['0001397', 'אריזה', '1'],
+  ['9999999', '', '1'],
   ['0023486', '', '1'],
-  ['0001397', 'אריזה', '1'],
+  ['9999999', '', '1'],
+  ['0001397', 'אריזה', '4'],
   ['0014956', 'הובלה עד הבית עד 200₪', '4'],
   ['0008227', '**28**-תיק צידנית עם 3 מיכלי זכוכית ושולחן פיקניק מתקפל עם משחקים*', '1', '100.00'],
   ['0008227', "**24**-שלישיית מגבות ידיים 'טוליפ'*", '1', '100.00'],
@@ -53,7 +56,7 @@ test('golden sample reproduces SAP order 2140 exactly', () => {
   assert.equal(L.formatTsv(res.lines), GOLDEN_OUTPUT);
   assert.equal(res.stats.itemRows, 4);
   assert.equal(res.stats.gifts, 4);
-  assert.equal(res.stats.outputLines, 14);
+  assert.equal(res.stats.outputLines, 16);
 });
 
 test('golden sample with image column, report top rows, totals row and CRLF (as copied from the real xlsx)', () => {
@@ -166,7 +169,7 @@ test('leading zeros are preserved everywhere', () => {
   const tsv = L.formatTsv(res.lines).split('\r\n');
   assert.equal(tsv.at(-1).split(T)[1], '**007**-מוצר*');
   assert.equal(tsv[0], row('0000123', '', '2'));
-  assert.equal(tsv[1], row('0012345', '', '1'));
+  assert.equal(tsv[2], row('0012345', '', '1'));
 });
 
 test('quoted TSV cells (Excel clipboard): embedded quotes, tabs and newlines', () => {
@@ -280,14 +283,15 @@ test('shipping lines: one per tier used, qty = units, ordered by tier table, 001
   ]);
   assert.deepEqual(shipping(res), [['0014956', 3], ['0020303', 1], ['0023185', 1]]);
   assert.ok(!res.lines.some((l) => l.code === '0018889'));
-  const last = L.formatTsv(res.lines).split('\r\n').slice(-8, -5); // shipping lines come right before the 5 header lines (one item has qty 2)
-  assert.deepEqual(last, [row('0014956', 'הובלה עד הבית עד 200₪', '3'), row('0020303', 'הובלה עד הבית 200 עד 300₪', '1'), row('0023185', 'הובלה עד הבית מעל ל 600₪', '1')]);
+  const types = res.lines.map((l) => l.type);
+  assert.equal(types.lastIndexOf('shipping') + 1, types.indexOf('header')); // shipping right before the header lines
+  assert.deepEqual(L.formatTsv(res.lines.filter((l) => l.type === 'shipping')).split('\r\n'), [row('0014956', 'הובלה עד הבית עד 200₪', '3'), row('0020303', 'הובלה עד הבית 200 עד 300₪', '1'), row('0023185', 'הובלה עד הבית מעל ל 600₪', '1')]);
 });
 
 test('unknown or empty delivery type -> warning, no shipping (item lines still output)', () => {
   let res = run([item({ delivery: 'איסוף עצמי' })]);
   assert.deepEqual(shipping(res), []);
-  assert.equal(res.lines.length, 3);
+  assert.deepEqual(res.lines.map((l) => l.type), ['component', 'separator', 'packaging', 'header']);
   assert.equal(res.warnings.length, 1);
   assert.match(res.warnings[0].message, /איסוף עצמי/);
 
@@ -298,13 +302,26 @@ test('unknown or empty delivery type -> warning, no shipping (item lines still o
 
 // --- Quantity > 1 (OPEN-4) ------------------------------------------------------
 
-test('quantity N expands into N blocks of qty 1 (default)', () => {
-  const res = run([item({ qty: '3', sku: '0000001*2 + 0000002', price: '100', total: '300' })]);
+test('quantity N expands into N blocks of qty 1 (mergeDuplicateCodes off)', () => {
+  const cfg = Object.assign({}, L.CONFIG, { mergeDuplicateCodes: false });
+  const text = [HEADER, item({ qty: '3', sku: '0000001*2 + 0000002', price: '100', total: '300' })].join('\n');
+  const res = L.processInput(text, cfg);
   assert.deepEqual(res.warnings, []);
   assert.equal(res.stats.gifts, 3);
   assert.equal(res.lines.filter((l) => l.type === 'header').length, 3);
   assert.deepEqual(res.lines.filter((l) => l.type === 'component').map((l) => l.qty), [2, 1, 2, 1, 2, 1]);
   assert.deepEqual(shipping(res), [['0014956', 3]]);
+});
+
+test('quantity N with merging (default): one line per code, qty summed', () => {
+  const res = run([item({ qty: '3', sku: '0000001*2 + 0000002', price: '100', total: '300' })]);
+  assert.deepEqual(res.warnings, []);
+  assert.equal(res.stats.gifts, 3);
+  assert.deepEqual(res.lines.map((l) => [l.type, l.code, l.qty]), [
+    ['component', '0000001', 6], ['separator', '9999999', 1],
+    ['component', '0000002', 3], ['separator', '9999999', 1],
+    ['packaging', '0001397', 3], ['shipping', '0014956', 3], ['header', '0008227', 3],
+  ]);
 });
 
 test("quantityMode 'single': one block with qty N", () => {
@@ -313,13 +330,58 @@ test("quantityMode 'single': one block with qty N", () => {
   const res = L.processInput(text, cfg);
   assert.deepEqual(res.warnings, []);
   assert.deepEqual(res.lines.map((l) => [l.type, l.qty]), [
-    ['component', 6], ['component', 3], ['packaging', 3], ['shipping', 3], ['header', 3],
+    ['component', 6], ['separator', 1], ['component', 3], ['separator', 1], ['packaging', 3], ['shipping', 3], ['header', 3],
   ]);
 });
 
-test('no recipient lines are output', () => {
+test('no recipient lines: the only 9999999 lines are the separators, with no description', () => {
   const res = L.processInput(GOLDEN_INPUT);
-  assert.ok(!res.lines.some((l) => l.code === '9999999' || l.type === 'recipient'));
+  const nines = res.lines.filter((l) => l.code === '9999999');
+  assert.equal(nines.length, 5);
+  assert.ok(nines.every((l) => l.type === 'separator' && l.description === '' && l.qty === 1));
+});
+
+// --- Merging duplicates & 9999999 separators -------------------------------------
+
+test('same item code in different rows is merged into one line with the summed qty', () => {
+  const res = run([
+    item({ internal: '1', sku: '0000001 + 0000002*2' }),
+    item({ internal: '2', sku: '0000002 + 0000003', qty: '2', total: '200' }),
+    item({ internal: '3', sku: '0000001*4' }),
+  ]);
+  assert.deepEqual(res.warnings, []);
+  const comps = res.lines.filter((l) => l.type === 'component');
+  assert.deepEqual(comps.map((l) => [l.code, l.qty]), [['0000001', 5], ['0000002', 4], ['0000003', 2]]);
+  assert.deepEqual(comps.map((l) => l.sourceRows), [[2, 4], [2, 3], [3]]);
+  assert.deepEqual(res.lines.filter((l) => l.type === 'packaging').map((l) => l.qty), [4]);
+  // Header lines: identical ones (same internal no., name, price) merged, others kept apart.
+  assert.deepEqual(res.lines.filter((l) => l.type === 'header').map((l) => [l.description, l.qty]), [
+    ['**1**-מוצר*', 1], ['**2**-מוצר*', 2], ['**3**-מוצר*', 1],
+  ]);
+});
+
+test('header lines with the same code but a different price are not merged', () => {
+  const res = run([item({ internal: '1', price: '100' }), item({ internal: '1', price: '120' })]);
+  assert.deepEqual(res.lines.filter((l) => l.type === 'header').map((l) => [l.price, l.qty]), [[100, 1], [120, 1]]);
+});
+
+test('a line with an unreadable qty is never merged, and keeps its flag', () => {
+  const res = run([item({ sku: '0000001*abc' }), item({ sku: '0000001*abc' }), item({ sku: '0000002' }), item({ sku: '0000002' })]);
+  const comps = res.lines.filter((l) => l.type === 'component');
+  assert.deepEqual(comps.map((l) => [l.code, l.qty]), [['0000001*abc', null], ['0000001*abc', null], ['0000002', 2]]);
+  assert.ok(comps[0].flags.qty && comps[1].flags.qty);
+});
+
+test('a 9999999 line follows every item code, and only item codes', () => {
+  const res = run([item({ sku: '0000001 + 0000002', price: '700' })]);
+  assert.deepEqual(res.lines.map((l) => l.code), ['0000001', '9999999', '0000002', '9999999', '0001397', '0023185', '0008227']);
+  assert.equal(L.formatTsv(res.lines).split('\r\n')[1], row('9999999', '', '1'));
+});
+
+test("separatorItemCode '' turns the 9999999 lines off", () => {
+  const cfg = Object.assign({}, L.CONFIG, { separatorItemCode: '' });
+  const res = L.processInput(GOLDEN_INPUT, cfg);
+  assert.ok(!res.lines.some((l) => l.type === 'separator'));
 });
 
 // --- Ignored item codes (9999999) ---------------------------------------------------
@@ -329,7 +391,7 @@ test('row whose SKU is 9999999 is skipped entirely: no lines, no shipping, no wa
   assert.deepEqual(res.warnings, []);
   assert.equal(res.stats.itemRows, 1);
   assert.equal(res.stats.ignoredRows, 2);
-  assert.ok(!res.lines.some((l) => l.code === '9999999'));
+  assert.ok(!res.lines.some((l) => l.code === '9999999' && l.type !== 'separator'));
   assert.equal(res.lines.filter((l) => l.type === 'header').length, 1);
   assert.deepEqual(shipping(res), [['0014956', 1]]);
 });
@@ -337,7 +399,7 @@ test('row whose SKU is 9999999 is skipped entirely: no lines, no shipping, no wa
 test('6-digit 999999 is ignored too, with no "not 7 digits" warning', () => {
   const res = run([item({}), item({ sku: '999999' }), item({ sku: '0028247 + 999999' }), item({ sku: ' 999999 * 2 ' })]);
   assert.deepEqual(res.warnings, []);
-  assert.ok(!res.lines.some((l) => /^9{6,7}$/.test(l.code)));
+  assert.ok(!res.lines.some((l) => /^9{6,7}$/.test(l.code) && l.type !== 'separator'));
   assert.equal(res.stats.ignoredRows, 2);
   assert.equal(res.stats.itemRows, 2);
 });
@@ -376,7 +438,7 @@ test('header lines (0008227) are always last, in item order, also with qty > 1',
   const types = res.lines.map((l) => l.type);
   const firstHeader = types.indexOf('header');
   assert.ok(types.slice(firstHeader).every((t) => t === 'header'));
-  assert.deepEqual(res.lines.slice(firstHeader).map((l) => l.description), ['**1**-מוצר*', '**1**-מוצר*', '**2**-מוצר*']);
+  assert.deepEqual(res.lines.slice(firstHeader).map((l) => [l.description, l.qty]), [['**1**-מוצר*', 2], ['**2**-מוצר*', 1]]);
   assert.deepEqual(types.slice(0, firstHeader).at(-1), 'shipping');
 });
 
@@ -384,14 +446,14 @@ test('splitOutput: header table has only 0008227 lines, the other table everythi
   const res = L.processInput(GOLDEN_INPUT);
   const { headerLines, otherLines } = L.splitOutput(res.lines);
   const golden = GOLDEN_OUTPUT.split('\r\n');
-  assert.equal(L.formatTsv(otherLines), golden.slice(0, 10).join('\r\n'));
-  assert.equal(L.formatTsv(headerLines), golden.slice(10).join('\r\n'));
+  assert.equal(L.formatTsv(otherLines), golden.slice(0, 12).join('\r\n'));
+  assert.equal(L.formatTsv(headerLines), golden.slice(12).join('\r\n'));
   assert.ok(headerLines.every((l) => l.code === '0008227'));
   assert.ok(!otherLines.some((l) => l.code === '0008227'));
 });
 
 test("headerLinePosition 'block': header is the first line of each block (original spec)", () => {
-  const cfg = Object.assign({}, L.CONFIG, { headerLinePosition: 'block' });
+  const cfg = Object.assign({}, L.CONFIG, { headerLinePosition: 'block', mergeDuplicateCodes: false, separatorItemCode: '' });
   const res = L.processInput(GOLDEN_INPUT, cfg);
   assert.deepEqual(res.lines.map((l) => l.type).slice(0, 5), ['header', 'component', 'component', 'packaging', 'header']);
   assert.equal(res.lines.at(-1).type, 'shipping');
